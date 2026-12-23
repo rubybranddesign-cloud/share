@@ -1,1 +1,420 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>露比設計電子名片</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+  <script charset="utf-8" src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <style>
+    body { 
+        font-family: 'Helvetica Neue', Helvetica, Arial, 'PingFang TC', '微軟正黑體', sans-serif; 
+        -webkit-tap-highlight-color: transparent; 
+        transition: background-color 0.3s ease; 
+    }
+    .fade-enter-active, .fade-leave-active { transition: opacity 0.5s ease; }
+    .fade-enter-from, .fade-leave-to { opacity: 0; }
+    [v-cloak] { display: none !important; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="flex justify-center">
+  
+  <div id="auto-share-overlay" style="display:none; position:fixed; inset:0; z-index:9999; background:#ffffff; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:24px;">
+    <div style="width:80px; height:80px; background:#ffffff; border-radius:9999px; box-shadow:0 10px 15px -3px rgba(0,0,0,0.1); display:flex; align-items:center; justify-content:center; margin-bottom:24px;">
+      <svg viewBox="0 0 256 256" width="39" height="39" fill="#06C755"><path d="M227.32,28.68a16,16,0,0,0-15.66-4.08l-.15,0L19.57,82.84a16,16,0,0,0-2.42,29.84l85.62,40.55,40.55,85.62A15.86,15.86,0,0,0,157.74,248q.69,0,1.38-.06a15.88,15.88,0,0,0,14-11.51l58.2-191.94c0-.05,0-.1,0-.15A16,16,0,0,0,227.32,28.68Z"/></svg>
+    </div>
+    <h2 id="share-overlay-title" style="font-weight:900; color:#111827; font-size:23px; margin:0 0 8px 0;">正在開啟好友列表</h2>
+    <p id="share-overlay-desc" style="color:#6b7280; font-weight:700; font-size:17px; margin:0 0 32px 0;">請在彈出的視窗中選擇要發送的對象</p>
+    <button onclick="if(typeof liff!=='undefined'&amp;&amp;liff.isInClient()){liff.closeWindow();}else{window.close();}" style="background:none; border:none; color:#9ca3af; font-weight:700; text-decoration:underline; font-size:17px; cursor:pointer;">取消並關閉視窗</button>
+  </div>
+  <script>
+    window.onerror = function (msg, url, line) {
+      var box = document.getElementById('auto-share-overlay');
+      if (box) {
+        box.style.display = 'flex';
+        document.getElementById('share-overlay-title').textContent = '頁面載入異常';
+        document.getElementById('share-overlay-desc').textContent = msg + ' (第 ' + line + ' 行)';
+      }
+    };
+    (function () {
+      try {
+        var gp = window.__GAS_PARAMS__ || {};
+        var raw = decodeURIComponent(window.location.search || '') + decodeURIComponent(gp['liff.state'] || '');
+        if (raw.includes('autoShare=true') || gp.autoShare === 'true') {
+          document.getElementById('auto-share-overlay').style.display = 'flex';
+        }
+      } catch (e) {}
+    })();
+  </script>
 
+  <div id="app" v-cloak class="w-full max-w-md min-h-screen flex flex-col items-center relative overflow-y-auto no-scrollbar shadow-2xl transition-all duration-500" :style="{ backgroundColor: safeBgColor }">
+    
+    
+    <div v-if="isLoading &amp;&amp; !isAutoShare" class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/80 backdrop-blur-sm">
+      <i class="ph ph-spinner animate-spin text-pink-500 mb-4" style="font-size: 51px;"></i>
+      <p class="text-gray-500 font-bold" style="font-size: 19px;">資料準備中...</p>
+    </div>
+
+    <div v-else-if="errorMessage" class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/90 p-6">
+      <i class="ph-fill ph-warning-circle text-red-500 mb-2" style="font-size: 39px;"></i>
+      <p class="text-gray-800 font-bold text-center" style="font-size: 19px;">{{ errorMessage }}</p>
+    </div>
+
+    
+    <transition name="fade">
+      <div v-if="!errorMessage &amp;&amp; isAutoShare" class="absolute inset-0 z-[999] bg-white flex flex-col items-center justify-center text-center h-screen w-full">
+        <div class="w-20 h-20 bg-white rounded-full shadow-lg flex items-center justify-center mb-6">
+           <i class="ph-fill ph-paper-plane-tilt text-[#06C755] animate-pulse" style="font-size: 39px;"></i>
+        </div>
+        <h2 class="font-black text-gray-900 mb-2" style="font-size: 23px;">正在開啟好友列表</h2>
+        <p class="text-gray-500 font-bold mb-8" style="font-size: 17px;">請在彈出的視窗中選擇要發送的對象</p>
+        <button @click="closeLiff" class="text-gray-400 font-bold underline" style="font-size: 17px;">取消並關閉視窗</button>
+      </div>
+    </transition>
+
+    <transition name="fade">
+      <div v-if="!isLoading &amp;&amp; !errorMessage &amp;&amp; !isAutoShare" class="w-full flex flex-col items-center pb-16 relative min-h-full">
+        
+        <div v-if="profile['背景圖片URL']" class="relative w-full aspect-[4/5] shrink-0 bg-cover bg-center flex flex-col justify-end items-center" :style="{ backgroundImage: &#96;url(${profile['背景圖片URL']})&#96; }">
+            <div class="absolute bottom-0 left-0 w-full h-[50%]" :style="{ backgroundImage: &#96;linear-gradient(to top, ${safeBgColor} 0%, transparent 100%)&#96; }"></div>
+        </div>
+        <div v-else class="relative w-full h-[150px] shrink-0"></div>
+
+        <div class="relative z-10 -mt-[60px] mb-4 flex justify-center w-full">
+            <img :src="profile['大頭貼圖片URL'] || 'https://via.placeholder.com/150'" 
+                 class="w-[100px] h-[100px] rounded-full object-cover shadow-sm border-[4px]" 
+                 :style="{ borderColor: safeBgColor }">
+        </div>
+
+        <div class="relative z-10 w-full flex flex-col items-center px-8">
+            <h1 class="font-black text-center mb-5 tracking-[0.15em]" :style="{ color: profile['全域文字顏色'] || '#1a1a1a', fontSize: '27px' }">
+                {{ profile['顯示名稱'] }}
+            </h1>
+            
+            <p class="text-center whitespace-pre-wrap leading-[2.5] tracking-widest w-full break-words opacity-90 mb-8 font-medium" :style="{ color: profile['全域文字顏色'] || '#1a1a1a', fontSize: '16px' }">
+                {{ profile['個人簡介文字'] }}
+            </p>
+
+            <div v-if="profile['FB連結'] || profile['IG連結'] || profile['LINE連結'] || profile['TikTok連結'] || profile['Wechat'] || profile['WeChat連結']" class="flex gap-5 mb-8 justify-center items-center">
+                <a v-if="profile['FB連結']" :href="profile['FB連結']" target="_blank" class="hover:opacity-70 transition flex items-center justify-center" :style="{ color: profile['社群Icon顏色'] || '#000000' }"><i class="ph-fill ph-facebook-logo" style="font-size: 37px;"></i></a>
+                <a v-if="profile['IG連結']" :href="profile['IG連結']" target="_blank" class="hover:opacity-70 transition flex items-center justify-center" :style="{ color: profile['社群Icon顏色'] || '#000000' }"><i class="ph-fill ph-instagram-logo" style="font-size: 37px;"></i></a>
+                <a v-if="profile['LINE連結']" :href="profile['LINE連結']" target="_blank" class="hover:opacity-70 transition flex items-center justify-center" :style="{ color: profile['社群Icon顏色'] || '#000000' }">
+                    <svg viewBox="0 0 24 24" fill="currentColor" style="width: 37px; height: 37px;" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M24 12c0 6.627-5.373 12-12 12S0 18.627 0 12 5.373 0 12 0s12 5.373 12 12zm-12-7.5c-4.606 0-8.25 3.03-8.25 6.75 0 3.35 2.5 6.17 6.13 6.68.25.05.58.15.65.37.06.2.04.5.02.7l-.1.65c-.03.2-.15.75.65.4 1-.45 5.5-2.3 7.4-4.25 1.25-1.25 1.75-2.7 1.75-4.3C20.25 7.53 16.606 4.5 12 4.5z" /></svg>
+                </a>
+                <a v-if="profile['Wechat'] || profile['WeChat連結']" :href="profile['Wechat'] || profile['WeChat連結']" target="_blank" class="hover:opacity-70 transition flex items-center justify-center" :style="{ color: profile['社群Icon顏色'] || '#000000' }"><i class="ph-fill ph-wechat-logo" style="font-size: 37px;"></i></a>
+                <a v-if="profile['TikTok連結']" :href="profile['TikTok連結']" target="_blank" class="hover:opacity-70 transition flex items-center justify-center" :style="{ color: profile['社群Icon顏色'] || '#000000' }"><i class="ph-fill ph-tiktok-logo" style="font-size: 37px;"></i></a>
+            </div>
+
+            <div v-if="profile['YouTube影音連結'] &amp;&amp; getYoutubeEmbedUrl(profile['YouTube影音連結'])" class="w-full mb-8 overflow-hidden shadow-sm aspect-video bg-black shrink-0" style="border-radius: 13px;">
+                <iframe :src="&#96;https://www.youtube.com/embed/${getYoutubeEmbedUrl(profile['YouTube影音連結'])}&#96;" class="w-full h-full" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+            </div>
+
+            <div class="w-full space-y-4 pb-6">
+              <a v-for="(btn, index) in buttons" :key="index" 
+                 :href="buildFinalLink(btn.type || 'url', btn['跳轉連結'] || btn.url)" 
+                 :target="(buildFinalLink(btn.type || 'url', btn['跳轉連結'] || btn.url) || '').includes('autoShare=true') ? '_self' : '_blank'"
+                 @click="handleBtnClick($event, btn, index)"
+                 class="w-full flex items-center justify-center font-bold px-4 py-[16px] transition cursor-pointer relative overflow-hidden group shadow-sm transform hover:opacity-90"
+                 :style="{ backgroundColor: btn['按鈕背景顏色'] || '#D2B992', color: btn['按鈕文字顏色'] || '#000000', borderRadius: '13px' }">
+                <div class="absolute inset-0 bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity"></div>
+                <span class="tracking-[0.1em]" style="font-size: 17px;">{{ btn['按鈕文字'] || btn.title }}</span>
+              </a>
+            </div>
+            
+            <p class="mt-4 pb-8 font-medium tracking-wider text-gray-400 opacity-60" style="font-size: 14px;">© 2026 露比設計數位科技有限公司</p>
+        </div>
+      </div>
+    </transition>
+  </div>
+
+  <script>
+    const { createApp, ref, onMounted } = Vue;
+
+    
+    const GAS_API_URL = "https://script.google.com/macros/s/AKfycbwBqYYRg00BRm0pxJdHVsR4foW1c3Q3YSQYP-QdRMYP7Ky6d-ZZjz4EFPaL7wpLf_QC/exec";
+    const LIFF_ID = "2013384347-aQJzBzL2";
+
+    createApp({
+      setup() {
+        const profile = ref({});
+        const buttons = ref([]);
+        const flexMsg = ref(null);
+        
+        const isLoading = ref(true);
+        const errorMessage = ref('');
+        const isAutoShare = ref(false); 
+        const safeBgColor = ref('#fefce8'); 
+        
+        const fixImageUrl = (url) => {
+            if (!url) return '';
+            if (typeof url === 'string' && url.includes('drive.google.com') && url.includes('thumbnail?id=')) {
+                let match = url.match(/id=([a-zA-Z0-9_-]+)/);
+                if (match) return 'https://drive.google.com/uc?export=view&id=' + match[1];
+            }
+            return url;
+        };
+
+        const fixFlexMsgImages = (flexObj) => {
+            if (!flexObj) return flexObj;
+            try {
+                let jsonStr = JSON.stringify(flexObj);
+                
+                jsonStr = jsonStr.replace(/https:\/\/drive\.google\.com\/(?:file\/d\/|uc\?export=view(?:&|\\u0026)id=|thumbnail\?id=)([a-zA-Z0-9_-]{25,})[^"]*/g, 'https://wsrv.nl/?url=drive.google.com/uc%3Fid%3D$1&w=1080&output=jpg');
+                return JSON.parse(jsonStr);
+            } catch (e) { return flexObj; }
+        };
+
+        const getYoutubeEmbedUrl = (url) => {
+            if (!url) return null;
+            const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|&v=)([^#&?]*).*/;
+            const match = url.match(regExp);
+            return (match && match[2].length === 11) ? match[2] : null;
+        };
+
+        const buildFinalLink = (type, value) => {
+            if (!value) return '#';
+            if (type === 'tel') return value.startsWith('tel:') ? value : 'tel:' + value;
+            if (type === 'email') return value.startsWith('mailto:') ? value : 'mailto:' + value;
+            if (type === 'share' || String(value).includes('social-plugins.line.me') || String(value).includes('line.me/R/msg')) {
+                let shareText = '';
+                if (String(value).includes('text=')) shareText = decodeURIComponent(value.split('text=')[1]);
+                else shareText = '哈囉！這是「' + (profile.value['顯示名稱'] || '我') + '」的電子名片，請點擊連結查看：\nhttps://liff.line.me/' + LIFF_ID + '?id=' + profile.value['會員ID'];
+                return 'https://social-plugins.line.me/lineit/share?text=' + encodeURIComponent(shareText);
+            }
+            if (type === 'line') {
+                if (value.startsWith('http')) return value;
+                return 'https://line.me/ti/p/~' + value.replace('@', '%40'); 
+            }
+            if (!value.startsWith('http') && !value.startsWith('mailto:') && !value.startsWith('tel:')) return 'https://' + value;
+            return value;
+        };
+
+        const closeLiff = () => {
+            if (typeof liff !== 'undefined' && liff.isInClient()) {
+                liff.closeWindow();
+            } else {
+                window.close(); 
+            }
+        };
+
+        const trackClickAsync = (btn, index) => {
+            const targetUrl = btn['跳轉連結'] || btn.url;
+            const itemId = btn['按鈕ID'] || btn[Object.keys(btn)[0]]; 
+            const btnText = btn['按鈕文字'] || '未知按鈕';
+            const urlParams = new URLSearchParams(window.location.search);
+            let memberId = urlParams.get('id');
+            if (!memberId && urlParams.has('liff.state')) {
+                let stateStr = urlParams.get('liff.state');
+                let parsedState = new URLSearchParams(stateStr.startsWith('?') ? stateStr : '?' + stateStr);
+                memberId = parsedState.get('id');
+            }
+            if (!memberId || !targetUrl) return;
+
+            const trackUrl = `${GAS_API_URL}?action=trackClick&memberId=${memberId}&type=button&itemId=${itemId}&btnIdx=${index + 1}&btnText=${encodeURIComponent(btnText)}&url=${encodeURIComponent(targetUrl)}`;
+            fetch(trackUrl, { mode: 'no-cors' }).catch(e => console.log('背景追蹤發送失敗', e));
+        };
+
+        
+        const handleBtnClick = async (event, btn, index) => {
+            const targetUrl = buildFinalLink(btn.type || 'url', btn['跳轉連結'] || btn.url);
+            
+            if (targetUrl && targetUrl.includes('autoShare=true')) {
+                event.preventDefault();
+                trackClickAsync(btn, index); 
+                
+                if (liff.isLoggedIn() && liff.isApiAvailable('shareTargetPicker')) {
+                    try {
+                        const memberId = profile.value['會員ID'];
+                        const latestData = await fetchCardDataDual(memberId);
+                        if (latestData && latestData.status === 'success' && latestData.flexMsg) {
+                            flexMsg.value = fixFlexMsgImages(latestData.flexMsg);
+                        }
+                        if (flexMsg.value) {
+                            await liff.shareTargetPicker([{
+                                type: "flex",
+                                altText: `${profile.value['顯示名稱'] || '專屬'} 的電子名片`,
+                                contents: flexMsg.value
+                            }]);
+                            return;
+                        }
+                    } catch (e) {
+                        console.error("即時更新並開啟分享視窗失敗", e);
+                    }
+                }
+                window.location.href = targetUrl;
+                return;
+            }
+            
+            trackClickAsync(btn, index);
+        };
+
+        const isGasEnv = () => typeof google !== 'undefined' && google.script && google.script.run;
+
+        const fetchCardDataDual = async (memberId) => {
+          if (isGasEnv()) {
+            return await new Promise((resolve, reject) => {
+              google.script.run
+                .withSuccessHandler(resStr => {
+                  try { resolve(typeof resStr === 'string' ? JSON.parse(resStr) : resStr); }
+                  catch (e) { reject(e); }
+                })
+                .withFailureHandler(reject)
+                .getCardDataJson(memberId);
+            });
+          }
+          const cacheBuster = `${Date.now()}_${Math.random().toString(36).substring(2, 9)}`;
+          const res = await fetch(`${GAS_API_URL}?action=getData&id=${encodeURIComponent(memberId)}&_t=${cacheBuster}`, { cache: 'no-store' });
+          if (!res.ok) throw new Error(`HTTP 錯誤狀態碼: ${res.status}`);
+          return JSON.parse(await res.text());
+        };
+
+        onMounted(async () => {
+          let searchParams = new URLSearchParams(window.location.search);
+          const gp = window.__GAS_PARAMS__ || {};
+          if (!searchParams.get('id') && !searchParams.has('liff.state') && Object.keys(gp).length > 0) {
+              searchParams = new URLSearchParams(gp);
+          }
+          if (searchParams.has('liff.state')) {
+              let stateStr = searchParams.get('liff.state');
+              searchParams = new URLSearchParams(stateStr.startsWith('?') ? stateStr : '?' + stateStr);
+          }
+
+          const memberId = searchParams.get('id');
+          isAutoShare.value = searchParams.get('autoShare') === 'true';
+
+          const hideOverlay = () => {
+              const el = document.getElementById('auto-share-overlay');
+              if (el) el.style.display = 'none';
+          };
+
+          const setOverlayStep = (msg) => {
+              const desc = document.getElementById('share-overlay-desc');
+              if (desc && msg) desc.textContent = msg;
+          };
+
+          const withTimeout = (promise, ms, label) => Promise.race([
+              promise,
+              new Promise((_, reject) => setTimeout(() => reject(new Error(label + '逾時，請稍後重試')), ms))
+          ]);
+
+          if (!memberId) {
+            hideOverlay();
+            errorMessage.value = '網址錯誤：缺少專屬會員 ID';
+            isLoading.value = false;
+            return;
+          }
+
+          try {
+              localStorage.removeItem('e_card_cache_' + memberId);
+          } catch (e) {}
+
+          const liffInitPromise = withTimeout(liff.init({ liffId: LIFF_ID }), 10000, 'LIFF 初始化');
+
+          if (isAutoShare.value) {
+              document.body.style.backgroundColor = '#ffffff';
+              setOverlayStep('正在同步最新名片資料…');
+          }
+
+          try {
+            const fetchPromise = withTimeout(fetchCardDataDual(memberId), 12000, '讀取名片資料');
+            const [_, data] = await Promise.all([liffInitPromise, fetchPromise]);
+
+            if (data.status === 'success') {
+              const customUrl = data.profile['個人頁個性化網址'];
+              const targetPathName = customUrl ? customUrl : memberId;
+
+              
+              if (!isAutoShare.value && !isGasEnv() && !window.location.pathname.includes('/' + targetPathName + '/')) {
+                  window.location.replace('https://rubybranddesign-cloud.github.io/share/' + targetPathName + '/');
+                  return;
+              }
+
+              data.profile['大頭貼圖片URL'] = fixImageUrl(data.profile['大頭貼圖片URL']);
+              data.profile['背景圖片URL'] = fixImageUrl(data.profile['背景圖片URL']);
+              data.flexMsg = fixFlexMsgImages(data.flexMsg);
+
+              profile.value = data.profile;
+              profile.value['會員ID'] = memberId; 
+              buttons.value = data.buttons;
+              flexMsg.value = data.flexMsg;
+              document.title = isAutoShare.value ? '發送名片中...' : `${data.profile['顯示名稱']} 的電子名片`;
+
+              let rawColor = profile.value['背景主題顏色'];
+              let cleanColor = rawColor ? String(rawColor).trim() : '';
+              if (cleanColor !== '') {
+                  if (!cleanColor.startsWith('#') && (cleanColor.length === 6 || cleanColor.length === 3)) {
+                      cleanColor = '#' + cleanColor;
+                  }
+                  safeBgColor.value = cleanColor;
+              }
+              document.body.style.backgroundColor = safeBgColor.value;
+
+              
+              if (isAutoShare.value && flexMsg.value) {
+                  if (!liff.isLoggedIn()) {
+                      setOverlayStep('正在導向 LINE 登入…');
+                      liff.login({ redirectUri: window.location.href });
+                      return;
+                  }
+
+                  if (liff.isApiAvailable('shareTargetPicker')) {
+                      setOverlayStep('請在彈出的視窗中選擇要發送的對象');
+                      const messageToSend = {
+                          type: "flex",
+                          altText: `${profile.value['顯示名稱'] || '專屬'} 的電子名片`,
+                          contents: flexMsg.value
+                      };
+
+                      try {
+                          isLoading.value = false;
+                          const res = await liff.shareTargetPicker([messageToSend]);
+                          if (res) {
+                              liff.closeWindow();
+                          } else {
+                              hideOverlay();
+                              isAutoShare.value = false;
+                          }
+                      } catch (error) {
+                          console.error("Share API 錯誤", error);
+                          hideOverlay();
+                          errorMessage.value = `名片發送失敗 (${error?.code || 'ERR'}): ${error?.message || '請確認 LINE App 與 Share Target Picker 設定'}`;
+                          isAutoShare.value = false;
+                      }
+                  } else {
+                      hideOverlay();
+                      errorMessage.value = '無法開啟分享視窗：請確認 LINE Developers 後台已開啟「Share target picker」，並於 LINE App 內開啟此連結。';
+                      isAutoShare.value = false;
+                      isLoading.value = false;
+                  }
+              } else if (isAutoShare.value && !flexMsg.value) {
+                  hideOverlay();
+                  errorMessage.value = '尚未建立電子名片輪播卡片，請先至後台「LINE輪播」新增並儲存。';
+                  isAutoShare.value = false;
+                  isLoading.value = false;
+              } else {
+                  hideOverlay();
+                  isLoading.value = false;
+              }
+
+            } else {
+              hideOverlay();
+              errorMessage.value = data.message || '無法載入名片資料';
+              isLoading.value = false;
+            }
+          } catch (error) {
+            hideOverlay();
+            errorMessage.value = error?.message || '網路連線異常，請檢查 GAS 伺服器設定。';
+            isLoading.value = false;
+          }
+        });
+
+        return { profile, buttons, isLoading, errorMessage, isAutoShare, safeBgColor, closeLiff, handleBtnClick, getYoutubeEmbedUrl, buildFinalLink };
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>
